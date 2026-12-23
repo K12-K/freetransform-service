@@ -1,0 +1,26 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TEMP_DIR: /tmp/freetransform
+    # Temp files live in RAM-backed tmpfs: nothing touches the VPS disk, a restart wipes everything.
+    # Size it for MAX_UPLOAD_MB x JOB_CONCURRENCY x a few, plus the TTL window. 512m is plenty to start.
+    tmpfs:
+      - /tmp/freetransform:size=512m,uid=1000,gid=1000
+    # tmpfs counts against this limit, so leave room for Node itself (about 150 MB idle).
+    mem_limit: 1536m
+    expose: ["4000"]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [api]
+
+volumes:
+  caddy_data:
