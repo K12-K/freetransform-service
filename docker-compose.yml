@@ -9,7 +9,7 @@ services:
       PORT: 4000
       TEMP_DIR: /tmp/freetransform
     ports:
-      - "127.0.0.1:4001:4000"
+      - "127.0.0.1:8028:4000"
     tmpfs:
       - /tmp/freetransform:size=384m,uid=1000,gid=1000
     mem_limit: 1024m
