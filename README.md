@@ -36,12 +36,12 @@ If you proxy through Cloudflare, free plans cap request bodies at 100 MB; this A
 
 ## API
 
-`POST /api/process` multipart: `file`, `layout` (`label` | `a4-4`), optional `tool` (default `flipkart-label-crop`)
+`POST /api/process` multipart: `file`, `layout` (`label` | `a4-4`), `guides` (`1` adds a dashed cutting cross on `a4-4`), optional `tool` (default `flipkart-label-crop`)
 - `200` `{ jobId, status: "completed", result: { url, pages, bytes, method, warnings, expiresAt } }`
 - `202` `{ jobId, status: "queued" | "active", progress }` when the job outlives `SYNC_WAIT_MS`; poll `GET /api/status/:jobId`
 - `400` bad input, `413` too large, `429` rate limited, `503` queue full
 
-`GET /api/download/:jobId` streams the file. `DELETE /api/jobs/:jobId` removes it now. `GET /api/health`.
+`GET /api/file/:jobId` serves the PDF inline so the browser's PDF viewer opens it (`?download=1` forces a save; `/api/download/:jobId` is an alias). `DELETE /api/jobs/:jobId` removes it now. `GET /api/health`.
 
 ## Adding a tool
 
@@ -53,3 +53,9 @@ Tools run in worker threads, so CPU-heavy work never blocks the API.
 ## When Redis comes back
 
 If you run a second API node, replace `JobManager` with BullMQ on a Redis you host (a `redis:7` container on the same VPS costs about 10 MB of RAM and has no command quota). Don't point it at the Upstash free plan: an idle BullMQ worker polls continuously and the 500k/month command cap is easy to hit with zero traffic.
+
+## Tuning the crop and the sheet
+
+All geometry is in `src/tools/flipkartLabelCrop/layout.js`: `CROP_PX` (the window, in 150 dpi pixels from the top left),
+`SLOT` (the one-per-page paper size) and `A4_GAP`. The A4 sheet is a centred 2 x 2 block of labels drawn at the same scale as
+the one-per-page output. Mirror any change in `ui/lib/geometry.ts`, which the diagrams and copy read from.

@@ -12,16 +12,17 @@ export const meta = {
 
 export async function run({ inputPath, outDir, options, originalName, limits, onProgress }) {
   const layout = normalizeLayout(options.layout);
+  const guides = layout === "a4-4" && options.guides === true;
   onProgress(5);
 
   const bytes = await fs.readFile(inputPath);
 
   let result;
   try {
-    result = await cropVector(bytes, layout, { maxPages: limits.maxPages, onProgress });
+    result = await cropVector(bytes, layout, { maxPages: limits.maxPages, onProgress, guides });
   } catch (err) {
     if (!(err instanceof NeedRaster)) throw err;
-    result = await cropRaster(inputPath, outDir, layout, { maxPages: limits.maxPages, onProgress });
+    result = await cropRaster(inputPath, outDir, layout, { maxPages: limits.maxPages, onProgress, guides });
   }
 
   const base = path.basename(originalName || "labels", path.extname(originalName || "")).replace(/[^\w.-]+/g, "_") || "labels";

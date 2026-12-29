@@ -20,7 +20,8 @@ const jobs = new JobManager({
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", env.TRUST_PROXY);
-app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+// No CSP: this API only returns JSON and PDFs, and a strict CSP on a PDF can break Chrome's viewer.
+app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: "cross-origin" } }));
 
 const origins = env.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean);
 app.use(cors({ origin: origins, exposedHeaders: ["Content-Disposition"] }));
