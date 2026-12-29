@@ -1,6 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { UserError } from "../../lib/errors.js";
-import { CROP_PT, looksLikeA4, slotFor, fitInSlot } from "./layout.js";
+import { CROP_PT, looksLikeA4 } from "./layout.js";
+import { createComposer } from "./compose.js";
 
 /** Thrown when the vector path can't handle this file and the raster path should try instead. */
 export class NeedRaster extends Error {}
@@ -13,7 +14,7 @@ export class NeedRaster extends Error {}
  * Caveat: the rest of the page is clipped, not deleted. Anyone who opens the output in an editor
  * can still find the invoice block. The raster path is the one that really discards it.
  */
-export async function cropVector(bytes, layout, { maxPages, onProgress }) {
+export async function cropVector(bytes, layout, { maxPages, onProgress, guides }) {
   let src;
   try {
     src = await PDFDocument.load(bytes, { updateMetadata: false });
@@ -48,12 +49,10 @@ export async function cropVector(bytes, layout, { maxPages, onProgress }) {
   const embedded = await out.embedPages(pages, boxes);
   onProgress(60);
 
-  let page = null;
-  embedded.forEach((emb, i) => {
-    const slot = slotFor(layout, i);
-    if (slot.newPage) page = out.addPage([slot.pageW, slot.pageH]);
-    page.drawPage(emb, fitInSlot(emb.width, emb.height, slot.x, slot.y));
-  });
+  const composer = createComposer(out, layout, { guides });
+  for (const emb of embedded) {
+    composer.place(emb.width, emb.height, (page, rect) => page.drawPage(emb, rect));
+  }
 
   onProgress(85);
   const outBytes = await out.save({ useObjectStreams: true });

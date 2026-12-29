@@ -58,7 +58,10 @@ export function createApiRouter(jobs) {
         tool: toolId,
         inputPath: filePath,
         originalName: req.file.originalname,
-        options: { layout: req.body.layout || req.body.type },
+        options: {
+          layout: req.body.layout || req.body.type,
+          guides: ["1", "true", "on"].includes(String(req.body.guides)),
+        },
       });
     } catch (err) {
       if (err instanceof UserError) return res.status(err.status).json({ error: err.userMessage });
@@ -77,13 +80,23 @@ export function createApiRouter(jobs) {
     res.set("Cache-Control", "no-store").json(view(job, req));
   });
 
-  router.get("/download/:jobId", (req, res) => {
+  // Served inline so the browser's own PDF viewer opens it (print, save or zoom from there).
+  // Add ?download=1 to force a save instead. /download/:id is kept as an alias.
+  const sendFile = (req, res) => {
     const job = UUID.test(req.params.jobId) ? jobs.get(req.params.jobId) : null;
     if (!job || job.status !== "completed") return res.status(404).json({ error: "File not found or expired." });
     const { file, filename, contentType } = job.result;
-    res.set({ "Content-Type": contentType, "Cache-Control": "private, no-store" });
-    res.download(path.resolve(file), filename);
-  });
+    const disposition = req.query.download === "1" ? "attachment" : "inline";
+    res.sendFile(path.resolve(file), {
+      headers: {
+        "Content-Type": contentType,
+        "Content-Disposition": `${disposition}; filename="${filename}"`,
+        "Cache-Control": "private, no-store",
+      },
+    });
+  };
+  router.get("/file/:jobId", sendFile);
+  router.get("/download/:jobId", sendFile);
 
   router.delete("/jobs/:jobId", (req, res) => {
     if (UUID.test(req.params.jobId)) jobs.remove(req.params.jobId);
@@ -98,7 +111,7 @@ function view(job, req) {
   if (job.status === "completed") {
     const r = job.result;
     out.result = {
-      url: `${req.protocol}://${req.get("host")}/api/download/${job.id}`,
+      url: `${req.protocol}://${req.get("host")}/api/file/${job.id}`,
       filename: r.filename,
       pages: r.pages,
       bytes: r.bytes,

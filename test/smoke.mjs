@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { PDFDocument, StandardFonts, degrees } from "pdf-lib";
 import assert from "node:assert/strict";
+import { A4_GAP, A4_GRID, LABEL_DRAWN, SLOT } from "../src/tools/flipkartLabelCrop/layout.js";
 
 const PORT = 4111;
 const base = `http://127.0.0.1:${PORT}/api`;
@@ -52,12 +53,16 @@ try {
 
   const dl = await fetch(body.result.url);
   assert.equal(dl.status, 200);
-  assert.match(dl.headers.get("content-disposition"), /labels-labels\.pdf/);
+  assert.match(dl.headers.get("content-disposition"), /^inline; filename="labels-labels\.pdf"/);
   const out = await PDFDocument.load(await dl.arrayBuffer());
   assert.equal(out.getPageCount(), 12);
   const { width, height } = out.getPage(0).getSize();
-  assert.deepEqual([Math.round(width), Math.round(height)], [265, 360]);
-  ok("download is a 12-page 265x360 pt PDF");
+  assert.deepEqual([Math.round(width), Math.round(height)], [SLOT.w, SLOT.h]);
+  ok(`served inline; 12-page ${SLOT.w}x${SLOT.h} pt PDF`);
+
+  const forced = await fetch(`${body.result.url}?download=1`);
+  assert.match(forced.headers.get("content-disposition"), /^attachment/);
+  ok("?download=1 switches to attachment");
 
   // 2. a4-4 layout: 10 labels -> 3 pages
   res = await post(await makePdf(10), { type: "a4-4" }); // legacy field name still works
@@ -66,6 +71,19 @@ try {
   assert.equal(a4.getPageCount(), 3);
   assert.equal(Math.round(a4.getPage(0).getWidth()), 595);
   ok("a4-4 layout packs 10 labels onto 3 A4 pages (legacy `type` field accepted)");
+
+  // geometry: block is centred, gap is exactly A4_GAP, and guides add content without changing page count
+  const g = A4_GRID;
+  assert.ok(Math.abs(g.left * 2 + g.blockW - 595) < 1e-6 && Math.abs(g.bottom * 2 + g.blockH - 842) < 1e-6);
+  assert.ok(g.blockW === LABEL_DRAWN.w * 2 + A4_GAP);
+  res = await post(await makePdf(4), { layout: "a4-4", guides: "1" });
+  body = await res.json();
+  const withG = await (await fetch(body.result.url)).arrayBuffer();
+  res = await post(await makePdf(4), { layout: "a4-4" });
+  const noG = await (await fetch((await res.json()).result.url)).arrayBuffer();
+  assert.equal((await PDFDocument.load(withG)).getPageCount(), 1);
+  assert.ok(withG.byteLength > noG.byteLength);
+  ok("A4 block centred with a 10 pt gap; cutting guides option adds the dashed cross");
 
   // 3. rotated page forces the raster fallback
   res = await post(await makePdf(5, { rotateFirst: true }), { layout: "label" });

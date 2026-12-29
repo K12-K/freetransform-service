@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { UserError } from "../../lib/errors.js";
-import { DPI, CROP_PX, slotFor, fitInSlot } from "./layout.js";
+import { DPI, CROP_PX } from "./layout.js";
+import { createComposer } from "./compose.js";
 
 const run = promisify(execFile);
 
@@ -27,7 +28,7 @@ async function pageCount(inputPath) {
  * output is JPEG instead of PNG, and the page range is split across a few processes. The old
  * pipeline rendered every full page to PNG, decoded it again in sharp, then re-encoded it in pdf-lib.
  */
-export async function cropRaster(inputPath, workDir, layout, { maxPages, onProgress }) {
+export async function cropRaster(inputPath, workDir, layout, { maxPages, onProgress, guides }) {
   const total = await pageCount(inputPath);
   if (total > maxPages) {
     throw new UserError(`This PDF has ${total} pages. The limit is ${maxPages} per file.`);
@@ -72,18 +73,15 @@ export async function cropRaster(inputPath, workDir, layout, { maxPages, onProgr
 
   const out = await PDFDocument.create();
   const ptPerPx = 72 / DPI;
-  let i = 0;
-  let page = null;
+  const composer = createComposer(out, layout, { guides });
   for (const { dir } of chunks) {
     const files = (await fs.readdir(dir)).filter((f) => f.endsWith(".jpg")).sort();
     for (const f of files) {
       const img = await out.embedJpg(await fs.readFile(path.join(dir, f)));
-      const slot = slotFor(layout, i);
-      if (slot.newPage) page = out.addPage([slot.pageW, slot.pageH]);
-      page.drawImage(img, fitInSlot(img.width * ptPerPx, img.height * ptPerPx, slot.x, slot.y));
-      i++;
+      composer.place(img.width * ptPerPx, img.height * ptPerPx, (page, rect) => page.drawImage(img, rect));
     }
   }
+  const i = composer.count;
   if (i === 0) throw new UserError("No pages could be rendered from this PDF.");
 
   onProgress(90);
